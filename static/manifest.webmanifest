@@ -1,0 +1,18 @@
+{
+  "name": "Herencia — Registro genético",
+  "short_name": "Herencia",
+  "lang": "es",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f4ef",
+  "theme_color": "#183d34",
+  "description": "Registro y verificación de certificados genéticos para ganado y equinos.",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#183d34">
+    <meta name="description" content="Registro y verificación de certificados genéticos para ganado y equinos.">
+    <title>Herencia — Registro genético</title>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="stylesheet" href="/static/styles.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Herencia, inicio">
+        <span class="brand-mark">H</span>
+        <span>herencia<span class="brand-period">.</span><small>REGISTRO GENÉTICO</small></span>
+      </a>
+      <nav aria-label="Navegación principal">
+        <a href="#verificar">Verificar certificado</a>
+        <button class="button button-outline hidden" id="logout-button">Cerrar sesión</button>
+        <a class="button button-light" id="access-link" href="#acceso">Acceso criadores</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="eyebrow-dot"></span> IDENTIDAD · ORIGEN · CONFIANZA</p>
+          <h1>El origen de cada historia,<br><em>bien documentado.</em></h1>
+          <p class="hero-lead">Un registro confiable para el patrimonio genético de ganado y equinos. Cada certificado aprobado queda sellado digitalmente y disponible para consulta.</p>
+          <div class="hero-actions">
+            <a href="#verificar" class="button button-primary">Verificar un ejemplar <span aria-hidden="true">↗</span></a>
+            <a href="#acceso" class="text-link">Soy criador <span aria-hidden="true">→</span></a>
+          </div>
+          <div class="hero-note"><span class="shield">✓</span> Certificados revisados antes de su publicación</div>
+        </div>
+        <div class="hero-art" role="img" aria-label="Silueta de un caballo en un paisaje rural">
+          <div class="art-label"><span>REGISTRO VIVO</span><strong>Una historia verificable.</strong></div>
+          <div class="art-number">01 <span>— 02</span></div>
+        </div>
+      </section>
+
+      <section class="verify-section" id="verificar">
+        <div class="section-heading">
+          <p class="eyebrow">CONSULTA PÚBLICA</p>
+          <h2>Verifica un certificado</h2>
+          <p>Ingresa el identificador o hash que aparece en el documento.</p>
+        </div>
+        <form id="verify-form" class="verify-form">
+          <label class="sr-only" for="verify-query">Código o hash del certificado</label>
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input id="verify-query" name="query" placeholder="Ej. 8f4a… o código del ejemplar" autocomplete="off" required>
+          <button class="button button-primary" type="submit">Buscar certificado <span aria-hidden="true">→</span></button>
+        </form>
+        <div id="verify-result" class="verify-result" aria-live="polite"></div>
+      </section>
+
+      <section class="access-section" id="acceso">
+        <div class="access-intro">
+          <p class="eyebrow">ESPACIO DEL CRIADOR</p>
+          <h2>Gestiona tus<br>ejemplares.</h2>
+          <p>Registra fichas, consulta su estado y comparte certificados una vez aprobados.</p>
+          <div class="trust-list">
+            <span><b>01</b> Ficha con genealogía y fotografía</span>
+            <span><b>02</b> Revisión administrativa</span>
+            <span><b>03</b> Certificado público verificable</span>
+          </div>
+        </div>
+        <div class="access-card" id="access-card">
+          <div id="auth-panel">
+            <div class="tabs" role="tablist">
+              <button class="tab active" id="login-tab" type="button" role="tab" aria-selected="true">Iniciar sesión</button>
+              <button class="tab" id="signup-tab" type="button" role="tab" aria-selected="false">Crear cuenta</button>
+            </div>
+            <form id="login-form" class="form-stack">
+              <label>Correo electrónico<input name="email" type="email" autocomplete="email" required></label>
+              <label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
+              <button class="button button-primary button-wide" type="submit">Entrar a mi espacio <span>→</span></button>
+            </form>
+            <form id="signup-form" class="form-stack hidden">
+              <label>Nombre del criadero<input name="breederName" maxlength="120" required></label>
+              <label>Correo electrónico<input name="email" type="email" autocomplete="email" required></label>
+              <label>Contraseña <small>(mínimo 10 caracteres)</small><input name="password" type="password" minlength="10" autocomplete="new-password" required></label>
+              <button class="button button-primary button-wide" type="submit">Crear cuenta de criador <span>→</span></button>
+            </form>
+          </div>
+          <div id="dashboard" class="hidden">
+            <div class="dashboard-heading">
+              <div><p class="eyebrow" id="dashboard-eyebrow">MI ESPACIO</p><h3 id="dashboard-title">Mis ejemplares</h3></div>
+              <span class="user-avatar" id="user-avatar">C</span>
+            </div>
+            <div id="breeder-panel" class="hidden">
+              <form id="animal-form" class="form-stack animal-form" enctype="multipart/form-data">
+                <div class="form-row">
+                  <label>Nombre<input name="name" maxlength="120" required></label>
+                  <label>Especie<select name="species" required><option value="">Seleccionar</option><option>Bovino</option><option>Equino</option></select></label>
+                </div>
+                <div class="form-row">
+                  <label>Raza<input name="breed" maxlength="120" required></label>
+                  <label>Sexo<select name="sex" required><option value="">Seleccionar</option><option>Macho</option><option>Hembra</option></select></label>
+                </div>
+                <label>Fecha de nacimiento<input name="birthDate" type="date" required></label>
+                <div class="form-row">
+                  <label>Padre<input name="father" placeholder="Nombre o “Desconocido”" required></label>
+                  <label>Madre<input name="mother" placeholder="Nombre o “Desconocido”" required></label>
+                </div>
+                <label>Fotografía del ejemplar <small>(JPG, PNG o WEBP · máx. 5 MB)</small><input name="image" type="file" accept="image/jpeg,image/png,image/webp" required></label>
+                <button class="button button-primary button-wide" type="submit">Enviar para revisión <span>→</span></button>
+              </form>
+              <div class="records-heading"><h4>Tus registros</h4><span id="record-count">0</span></div>
+              <div id="my-animals" class="animal-list"></div>
+            </div>
+            <div id="admin-panel" class="hidden">
+              <p class="muted">Revisa los registros pendientes antes de emitir un certificado.</p>
+              <div id="pending-animals" class="animal-list"></div>
+            </div>
+          </div>
+          <div id="toast" class="toast hidden" role="status"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <a class="brand footer-brand" href="/"><span class="brand-mark">H</span><span>herencia<span class="brand-period">.</span></span></a>
+      <span>Registro digital de ganado y equinos</span>
+      <span>Los certificados se publican tras revisión.</span>
+    </footer>
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>
