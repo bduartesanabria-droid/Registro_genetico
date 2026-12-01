@@ -11,11 +11,15 @@ from pathlib import Path
 import qrcode
 from flask import Flask, g, jsonify, render_template, request, send_from_directory, session
 from PIL import Image, UnidentifiedImageError
+from dotenv import load_dotenv
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
+from blockchain import BlockchainError, GeneticRegistryClient
+
 
 BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
 ALLOWED_IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 
 
@@ -35,10 +39,29 @@ def create_app(test_config=None):
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "").lower() in ("1", "true", "yes"),
         PUBLIC_BASE_URL=os.environ.get("PUBLIC_BASE_URL", "").rstrip("/"),
+        BLOCKCHAIN_ENABLED=os.environ.get("BLOCKCHAIN_ENABLED", "true").lower() in ("1", "true", "yes"),
+        BLOCKCHAIN_RPC_URL=os.environ.get("BLOCKCHAIN_RPC_URL", ""),
+        BLOCKCHAIN_PRIVATE_KEY=os.environ.get("BLOCKCHAIN_PRIVATE_KEY", ""),
+        BLOCKCHAIN_CONTRACT_ADDRESS=os.environ.get("BLOCKCHAIN_CONTRACT_ADDRESS", ""),
+        BLOCKCHAIN_RPC_TIMEOUT=int(os.environ.get("BLOCKCHAIN_RPC_TIMEOUT", "20")),
     )
     if test_config:
         app.config.update(test_config)
     Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)
+    registry_client = None
+
+    def get_registry_client():
+        nonlocal registry_client
+        if not app.config["BLOCKCHAIN_ENABLED"]:
+            return None
+        if registry_client is None:
+            registry_client = GeneticRegistryClient(
+                rpc_url=app.config["BLOCKCHAIN_RPC_URL"],
+                private_key=app.config["BLOCKCHAIN_PRIVATE_KEY"],
+                contract_address=app.config["BLOCKCHAIN_CONTRACT_ADDRESS"],
+                timeout=app.config["BLOCKCHAIN_RPC_TIMEOUT"],
+            )
+        return registry_client
 
     def get_db():
         if "db" not in g:
@@ -81,12 +104,27 @@ def create_app(test_config=None):
                 review_note TEXT,
                 record_hash TEXT UNIQUE,
                 created_at TEXT NOT NULL,
-                reviewed_at TEXT
+                reviewed_at TEXT,
+                tx_hash TEXT,
+                block_number INTEGER,
+                chain_id INTEGER,
+                contract_address TEXT
             );
             CREATE INDEX IF NOT EXISTS animals_breeder_id ON animals(breeder_id);
             CREATE INDEX IF NOT EXISTS animals_status ON animals(status);
             """
         )
+        animal_columns = {
+            column["name"] for column in db.execute("PRAGMA table_info(animals)").fetchall()
+        }
+        for name, column_type in (
+            ("tx_hash", "TEXT"),
+            ("block_number", "INTEGER"),
+            ("chain_id", "INTEGER"),
+            ("contract_address", "TEXT"),
+        ):
+            if name not in animal_columns:
+                db.execute(f"ALTER TABLE animals ADD COLUMN {name} {column_type}")
         admin_email = os.environ.get("ADMIN_EMAIL", "").strip().lower()
         admin_password = os.environ.get("ADMIN_PASSWORD", "")
         if admin_email and admin_password and not db.execute(
@@ -159,12 +197,33 @@ def create_app(test_config=None):
             "status": row["status"],
             "reviewNote": row["review_note"],
             "recordHash": row["record_hash"],
+            "txHash": row["tx_hash"],
+            "blockNumber": row["block_number"],
+            "chainId": row["chain_id"],
+            "contractAddress": row["contract_address"],
             "createdAt": row["created_at"],
             "reviewedAt": row["reviewed_at"],
         }
         if include_owner:
             result["breederName"] = row["breeder_name"]
         return result
+
+    def calculate_record_hash(row):
+        image_bytes = (Path(app.config["UPLOAD_FOLDER"]) / row["image_filename"]).read_bytes()
+        record = {
+            "id": row["id"],
+            "name": row["name"],
+            "species": row["species"],
+            "breed": row["breed"],
+            "sex": row["sex"],
+            "birthDate": row["birth_date"],
+            "genealogy": json.loads(row["genealogy"]),
+            "breederName": row["breeder_name"],
+            "imageSha256": hashlib.sha256(image_bytes).hexdigest(),
+            "createdAt": row["created_at"],
+        }
+        canonical = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     def validate_animal(form):
         name = str(form.get("name", "")).strip()
@@ -385,25 +444,37 @@ def create_app(test_config=None):
             return api_error("Este registro ya fue revisado.", 409)
         status = "approved" if decision == "approve" else "rejected"
         record_hash = None
+        chain_receipt = None
         if status == "approved":
-            image_bytes = (Path(app.config["UPLOAD_FOLDER"]) / row["image_filename"]).read_bytes()
-            record = {
-                "id": row["id"],
-                "name": row["name"],
-                "species": row["species"],
-                "breed": row["breed"],
-                "sex": row["sex"],
-                "birthDate": row["birth_date"],
-                "genealogy": json.loads(row["genealogy"]),
-                "imageSha256": hashlib.sha256(image_bytes).hexdigest(),
-                "createdAt": row["created_at"],
-            }
-            canonical = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            record_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+            row = db.execute(
+                """SELECT animals.*, users.breeder_name FROM animals
+                   JOIN users ON users.id = animals.breeder_id WHERE animals.id = ?""",
+                (animal_id,),
+            ).fetchone()
+            try:
+                record_hash = calculate_record_hash(row)
+            except OSError:
+                return api_error("No se pudo leer la imagen; no se aprobó el registro.", 409)
+            if app.config["BLOCKCHAIN_ENABLED"]:
+                try:
+                    chain_receipt = get_registry_client().register_record(animal_id, record_hash)
+                except BlockchainError as error:
+                    return api_error(str(error), 503)
         db.execute(
-            """UPDATE animals SET status = ?, review_note = ?, record_hash = ?, reviewed_at = ?
+            """UPDATE animals SET status = ?, review_note = ?, record_hash = ?, reviewed_at = ?,
+                       tx_hash = ?, block_number = ?, chain_id = ?, contract_address = ?
                WHERE id = ?""",
-            (status, note or None, record_hash, utc_now(), animal_id),
+            (
+                status,
+                note or None,
+                record_hash,
+                utc_now(),
+                chain_receipt["tx_hash"] if chain_receipt else None,
+                chain_receipt["block_number"] if chain_receipt else None,
+                chain_receipt["chain_id"] if chain_receipt else None,
+                chain_receipt["contract_address"] if chain_receipt else None,
+                animal_id,
+            ),
         )
         db.commit()
         updated = db.execute(
@@ -426,7 +497,33 @@ def create_app(test_config=None):
         result = animal_payload(row, include_owner=True)
         result.pop("reviewNote", None)
         result.pop("createdAt", None)
-        return jsonify({"animal": result, "verification": "válido"})
+        try:
+            local_hash = calculate_record_hash(row)
+        except OSError:
+            return api_error("No se pudo leer el documento del registro para verificarlo.", 409)
+        if local_hash != row["record_hash"]:
+            return api_error("Los datos o la imagen local no coinciden con el hash certificado.", 409)
+        if app.config["BLOCKCHAIN_ENABLED"]:
+            if not row["contract_address"] or row["chain_id"] is None:
+                return api_error("Este registro no tiene una transacción blockchain confirmada.", 409)
+            try:
+                registry = get_registry_client()
+                if (
+                    row["contract_address"].lower() != registry.contract_address.lower()
+                    or row["chain_id"] != registry.chain_id
+                ):
+                    return api_error("El contrato o la red configurados no coinciden con este certificado.", 409)
+                chain_result = registry.verify_record(row["id"], row["record_hash"])
+            except BlockchainError as error:
+                return api_error(str(error), 503)
+            if not chain_result["valid"]:
+                return api_error("El sello almacenado no coincide con el registro de la blockchain.", 409)
+            result["chainRegisteredAt"] = chain_result["registered_at"]
+            result["registrar"] = chain_result["registrar"]
+            verification = "blockchain"
+        else:
+            verification = "demo-local"
+        return jsonify({"animal": result, "verification": verification})
 
     @app.get("/api/public/animals/<identifier>/qr.png")
     def public_qr(identifier):

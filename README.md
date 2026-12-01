@@ -7,35 +7,81 @@ MVP web para registrar y verificar certificados de ganado bovino y equinos.
 1. El criador crea una cuenta e inicia sesión.
 2. Envía la ficha del ejemplar con genealogía y fotografía.
 3. El registro queda **pendiente**; solo un administrador puede aprobarlo o rechazarlo.
-4. Al aprobar, se calcula un hash SHA-256 de los datos y de la imagen. Se habilitan una consulta pública y un código QR.
+4. Al aprobar, se calcula un hash SHA-256 de los datos y la imagen, y el backend lo ancla en el contrato inteligente. Solo cuando la transacción se confirma se publica el certificado y su QR.
 
-> **Alcance de la demostración:** el sello SHA-256 se guarda en SQLite y no se publica en una red blockchain. No se debe presentar como una transacción on-chain. El MVP usa SQLite y sesiones firmadas; PostgreSQL, almacenamiento de objetos y un contrato EVM pueden añadirse detrás de las mismas operaciones cuando se definan red, custodia de claves y costes.
+La aplicación consulta el contrato al verificar un certificado y comprueba que el hash del registro coincide con el valor en cadena. Los datos personales, genealogía y fotografías se mantienen fuera de la blockchain; solo se publica un identificador seudónimo y el hash.
 
-## Requisitos
+## Contrato inteligente
 
-- Python 3.10 o posterior.
-- Las dependencias de `requirements.txt`.
+El contrato está en `contracts/solidity/GeneticRegistry.sol`. Es compatible con EVM y permite:
+
+- Registrar de forma inmutable un hash por ejemplar.
+- Verificar públicamente el hash, la fecha de anclaje y la cuenta registradora.
+- Restringir el registro a wallets autorizadas por el administrador del contrato.
+
+### Desplegar en una testnet
+
+Se incluyen redes de ejemplo Sepolia y Polygon Amoy. Empieza en una testnet y usa una wallet de prueba con fondos de testnet.
+
+```powershell
+cd contracts
+npm install
+Copy-Item .env.example .env
+```
+
+Edita `contracts/.env` y configura el RPC (`SEPOLIA_RPC_URL`), una clave de despliegue de testnet (`DEPLOYER_PRIVATE_KEY`) y la dirección de la wallet que usará el backend (`REGISTRAR_ADDRESS`). Protege el `.env`; nunca subas claves privadas al repositorio. Después:
+
+```powershell
+npm run compile
+npm run deploy:sepolia
+```
+
+El despliegue imprime la dirección del contrato y autoriza `REGISTRAR_ADDRESS`. Conserva también el `chainId` y la dirección impresos.
+
+### Configurar el backend
+
+Desde la raíz del proyecto, configura estas variables con el mismo RPC y red del despliegue. La clave privada debe corresponder a `REGISTRAR_ADDRESS`:
+
+Puedes copiar `.env.example` a `.env` y completar sus valores; el backend carga ese archivo automáticamente. Alternativamente, establece las mismas variables en el entorno:
+
+```powershell
+$env:BLOCKCHAIN_ENABLED = "true"
+$env:BLOCKCHAIN_RPC_URL = "https://tu-rpc-de-sepolia"
+$env:BLOCKCHAIN_PRIVATE_KEY = "clave-privada-de-la-wallet-registradora"
+$env:BLOCKCHAIN_CONTRACT_ADDRESS = "direccion-impresa-por-el-despliegue"
+$env:SECRET_KEY = "secreto-aleatorio-largo"
+$env:ADMIN_EMAIL = "admin@ejemplo.test"
+$env:ADMIN_PASSWORD = "una-clave-local-de-al-menos-10-caracteres"
+python app.py
+```
+
+La wallet registradora necesita ETH de testnet para pagar gas. El backend no aprobará registros si faltan la conexión RPC, la dirección del contrato, los fondos o la autorización del contrato. Las transacciones confirmadas guardan hash, bloque, red y dirección del contrato en la base de datos.
 
 ## Arranque local
+
+Una ejecución **sin blockchain** solo está disponible explícitamente para pruebas/desarrollo; no genera certificados on-chain:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+$env:BLOCKCHAIN_ENABLED = "false"
 $env:SECRET_KEY = "cambia-esto-por-un-secreto-local"
 $env:ADMIN_EMAIL = "admin@ejemplo.test"
 $env:ADMIN_PASSWORD = "una-clave-local-de-al-menos-10-caracteres"
 python app.py
 ```
 
-Abre <http://127.0.0.1:5000>. El administrador se crea al iniciar la aplicación si se proporcionan `ADMIN_EMAIL` y `ADMIN_PASSWORD`. En despliegues, configura un `SECRET_KEY` aleatorio y largo, usa HTTPS y no reutilices las credenciales de ejemplo.
+Abre <http://127.0.0.1:5000>. El administrador se crea al iniciar la aplicación si se proporcionan `ADMIN_EMAIL` y `ADMIN_PASSWORD`. El modo local se identifica como demostración y no debe confundirse con una verificación blockchain.
 
-Los datos y fotografías se guardan en `instance/`, que está excluido de Git. Se pueden cambiar `DATABASE_PATH` y `UPLOAD_FOLDER` mediante variables de entorno. En producción, configura `PUBLIC_BASE_URL` con la URL HTTPS pública para que los códigos QR apunten al dominio correcto y activa `COOKIE_SECURE=true`.
+Los datos y fotografías se guardan en `instance/`, excluido de Git. Se pueden cambiar `DATABASE_PATH` y `UPLOAD_FOLDER`. En despliegues, configura un `SECRET_KEY` aleatorio, HTTPS, `COOKIE_SECURE=true` y `PUBLIC_BASE_URL` con el dominio HTTPS público. No reutilices claves de testnet en producción.
 
 ## Pruebas
 
 ```powershell
 python -m unittest discover -s tests -v
+cd contracts
+npm test
 ```
 
 ## API principal

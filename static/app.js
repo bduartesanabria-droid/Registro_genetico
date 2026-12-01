@@ -115,11 +115,21 @@
   function displayCertificate(animal, verification) {
     const result = $("#verify-result");
     const hash = animal.recordHash || "";
+    const isOnChain = verification === "blockchain";
+    const explorerBase = {
+      11155111: "https://sepolia.etherscan.io/tx/",
+      80002: "https://amoy.polygonscan.com/tx/",
+    }[animal.chainId];
+    const transaction = isOnChain && animal.txHash
+      ? (explorerBase
+        ? `<a href="${explorerBase}${encodeURIComponent(animal.txHash)}" target="_blank" rel="noreferrer">Explorar transacción ↗</a>`
+        : `<code>${escapeHtml(animal.txHash)}</code>`)
+      : "";
     result.innerHTML = `
       <article class="certificate">
         <div class="certificate-photo"><img src="${escapeHtml(animal.imageUrl)}" alt="Fotografía de ${escapeHtml(animal.name)}"></div>
         <div class="certificate-main">
-          <div class="certificate-heading"><span class="valid-mark">✓</span><div><span class="eyebrow">CERTIFICADO ${escapeHtml(verification.toUpperCase())}</span><h3>${escapeHtml(animal.name)}</h3></div></div>
+          <div class="certificate-heading"><span class="valid-mark">✓</span><div><span class="eyebrow">${isOnChain ? "BLOCKCHAIN VERIFICADO" : "CERTIFICADO DEMO LOCAL"}</span><h3>${escapeHtml(animal.name)}</h3></div></div>
           <p>${escapeHtml(animal.species)} · ${escapeHtml(animal.breed)} · ${escapeHtml(animal.sex)}</p>
           <div class="certificate-details">
             <span><small>NACIMIENTO</small>${escapeHtml(animal.birthDate)}</span>
@@ -128,7 +138,8 @@
             <span><small>MADRE</small>${escapeHtml(animal.genealogy.mother)}</span>
           </div>
           <div class="hash-row"><span>SELLO SHA-256</span><code>${escapeHtml(hash)}</code></div>
-          <p class="certificate-disclaimer">Sello digital de demostración: este MVP no está conectado a una red blockchain.</p>
+          ${isOnChain ? `<div class="chain-proof"><span>RED / BLOQUE <b>${escapeHtml(animal.chainId)} / ${animal.blockNumber == null ? "confirmado" : escapeHtml(animal.blockNumber)}</b></span>${transaction}</div>` : ""}
+          <p class="certificate-disclaimer">${isOnChain ? "Hash contrastado con el contrato inteligente desplegado." : "Modo local: no se consultó una red blockchain."}</p>
         </div>
         <div class="certificate-qr"><img src="/api/public/animals/${encodeURIComponent(animal.id)}/qr.png" alt="Código QR para consultar este certificado"><small>ESCANEA PARA VERIFICAR</small></div>
       </article>`;
@@ -222,12 +233,14 @@
     if (decision === "reject" && note === null) return;
     button.disabled = true;
     try {
-      await api(`/api/admin/animals/${encodeURIComponent(button.dataset.id)}/decision`, {
+      const { animal } = await api(`/api/admin/animals/${encodeURIComponent(button.dataset.id)}/decision`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ decision, note }),
       });
-      toast(decision === "approve" ? "Registro aprobado y sellado." : "Registro rechazado.");
+      toast(decision === "approve"
+        ? (animal.chainId ? "Registro aprobado y anclado en la blockchain." : "Registro aprobado en modo local; no se ancló en blockchain.")
+        : "Registro rechazado.");
       loadPending();
     } catch (error) {
       button.disabled = false;

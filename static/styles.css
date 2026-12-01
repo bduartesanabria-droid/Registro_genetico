@@ -101,6 +101,9 @@ h2 { font-size: 35px; line-height: 1.15; font-weight: 500; margin: 0; letter-spa
 .hash-row { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 5px; }
 .hash-row span, .certificate-qr small { color: #8c958e; font-size: 7px; letter-spacing: 1px; font-weight: 700; }
 .hash-row code { font-size: 8px; color: #52645a; overflow-wrap: anywhere; }
+.chain-proof { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 9px; color: #657369; font-size: 8px; }
+.chain-proof b { color: var(--green); }
+.chain-proof a { color: #356f50; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .certificate-main .certificate-disclaimer { color: #8a7968; font-size: 9px; margin-bottom: 0; }
 .certificate-qr { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 8px; }
 .certificate-qr img { width: 94px; height: 94px; image-rendering: pixelated; }
